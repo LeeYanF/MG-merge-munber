@@ -3,6 +3,7 @@ import {
   GRID_SIZE,
   FLYING_MERGE_COUNT,
   MAX_ITEM_LEVEL,
+  BLOCKED_CELL,
   getItemScore,
   getLevelConfig,
   getDotStyle,
@@ -17,7 +18,7 @@ import {
   findAnyMatches,
   pickRandomSpawns,
   parsePresetField,
-  generateStartBoard,
+  generateFormedBoard,
 } from './game/board.js';
 import Music from './runtime/music.js';
 import {
@@ -38,6 +39,7 @@ import {
   drawIceCover,
   drawIceIcon,
   drawDeleteBadge,
+  drawBlockedCell,
 } from './ui/draw.js';
 
 const SAVE_KEY = 'color_merge_lines_save_v1';
@@ -69,8 +71,31 @@ export default class Main {
     this.invalidCell = null;
 
     this.loadLevel(this.levelNum);
+    this.setupShare();
     this.bindTouch();
     this.aniId = requestAnimationFrame(this.loop.bind(this));
+  }
+
+  setupShare() {
+    try {
+      if (wx.onShareAppMessage) {
+        wx.onShareAppMessage(() => ({
+          title: `我在《数字升级挑战》闯到第 ${this.levelNum} 关，快来一起合成升级！`,
+        }));
+      }
+      if (wx.onShareTimeline) {
+        wx.onShareTimeline(() => ({
+          title: `《数字升级挑战》已闯至第 ${this.levelNum} 关，得分 ${this.score}！`,
+          query: `level=${this.levelNum}`,
+        }));
+      }
+      if (wx.showShareMenu) {
+        wx.showShareMenu({
+          withShareTicket: true,
+          menus: ['shareAppMessage', 'shareTimeline'],
+        });
+      }
+    } catch (e) {}
   }
 
   loadSave() {
@@ -213,11 +238,9 @@ export default class Main {
     this.invalidCell = null;
     this.state = 'playing';
 
-    this.boosterCounts = {
-      trash: 1,
-      extraMoves: 1,
-      undo: 1,
-    };
+    this.boosterCounts = this.levelCfg.isChallenge
+      ? { trash: 2, extraMoves: 1, undo: 2 }
+      : { trash: 1, extraMoves: 1, undo: 1 };
 
     this.flyingGrid = createEmptyGrid(false);
     if (this.levelCfg.field) {
@@ -227,12 +250,7 @@ export default class Main {
       this.iceTotal = this.levelCfg.iceTarget || parsed.iceCount;
     } else {
       this.iceTotal = this.levelCfg.iceTarget || 0;
-      const board = generateStartBoard(
-        11,
-        this.levelCfg.maxSpawnNum,
-        this.iceTotal,
-        this.levelCfg.targetNum
-      );
+      const board = generateFormedBoard(this.levelCfg);
       this.grid = board.grid;
       this.iceGrid = board.iceGrid;
     }
@@ -411,6 +429,12 @@ export default class Main {
 
   handleCellTap(r, c) {
     const val = this.grid[r][c];
+
+    if (val === BLOCKED_CELL) {
+      this.invalidCell = { r, c, timer: 16 };
+      this.showToast(this.deleteMode ? '障碍石块不可移除' : '障碍石块不可移动');
+      return;
+    }
 
     if (this.deleteMode) {
       if (val > 0) {
@@ -756,23 +780,24 @@ export default class Main {
     const y = this.topBarY;
     const pillH = 36;
 
-    // 关卡胶囊（破冰关使用冰蓝配色）
-    const lvlW = this.levelCfg.isIceLevel ? 108 : 96;
-    drawCard3D(
-      ctx,
-      this.boardX,
-      y,
-      lvlW,
-      pillH,
-      18,
-      this.levelCfg.isIceLevel ? '#4FC3F7' : '#FF8A65',
-      this.levelCfg.isIceLevel ? '#039BE5' : '#E66840'
-    );
+    // 关卡胶囊（破冰关用冰蓝，挑战关用紫金）
+    const isChallenge = this.levelCfg.isChallenge;
+    const isIce = this.levelCfg.isIceLevel;
+    const lvlW = isChallenge && isIce ? 122 : (isChallenge || isIce ? 108 : 96);
+    const pillBg = isChallenge && !isIce ? '#AB47BC' : (isIce ? '#4FC3F7' : '#FF8A65');
+    const pillLip = isChallenge && !isIce ? '#7B1FA2' : (isIce ? '#039BE5' : '#E66840');
+    drawCard3D(ctx, this.boardX, y, lvlW, pillH, 18, pillBg, pillLip);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 15px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const lvlLabel = this.levelCfg.isIceLevel ? `第${this.levelNum}关·破冰` : `第 ${this.levelNum} 关`;
+    const lvlLabel = isChallenge && isIce
+      ? `第${this.levelNum}关·破冰挑战`
+      : isChallenge
+        ? `第${this.levelNum}关·挑战`
+        : isIce
+          ? `第${this.levelNum}关·破冰`
+          : `第 ${this.levelNum} 关`;
     ctx.fillText(lvlLabel, this.boardX + lvlW / 2, y + pillH / 2 + 1);
 
     // 分数胶囊
@@ -1039,6 +1064,15 @@ export default class Main {
       for (let c = 0; c < GRID_SIZE; c++) {
         const num = this.grid[r][c];
         if (num <= 0) continue;
+        if (num === BLOCKED_CELL) {
+          drawBlockedCell(
+            ctx,
+            this.boardX + c * this.cellSize,
+            this.boardY + r * this.cellSize,
+            this.cellSize
+          );
+          continue;
+        }
         const [cx, cy] = this.cellCenter(r, c);
         let scale = 1;
         const sp = spawnMap.get(`${r},${c}`);

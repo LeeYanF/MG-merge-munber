@@ -553,3 +553,29 @@ export function drawIceIcon(ctx, x, y, w, h) {
   ctx.stroke();
   ctx.restore();
 }
+
+/**
+ * 绘制不可通行障碍石块格（BLOCKED_CELL）
+ */
+export function drawBlockedCell(ctx, x, y, size) {
+  const pad = 3.5;
+  const bx = x + pad;
+  const by = y + pad;
+  const bw = size - pad * 2;
+  const bh = size - pad * 2;
+
+  ctx.save();
+  drawCard3D(ctx, bx, by, bw, bh, 9, '#8D6E63', '#5D4037', '#A1887F');
+
+  // 石块纹理斜线
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(bx + bw * 0.25, by + bh * 0.25);
+  ctx.lineTo(bx + bw * 0.75, by + bh * 0.75);
+  ctx.moveTo(bx + bw * 0.75, by + bh * 0.25);
+  ctx.lineTo(bx + bw * 0.25, by + bh * 0.75);
+  ctx.stroke();
+  ctx.restore();
+}

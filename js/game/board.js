@@ -1,4 +1,4 @@
-import { GRID_SIZE, ITEM_ODDS } from '../levels.js';
+import { GRID_SIZE, ITEM_ODDS, BLOCKED_CELL } from '../levels.js';
 
 const DIRS_4 = [
   [-1, 0],
@@ -40,7 +40,8 @@ export function getBoardMaxLevel(grid) {
   let maxLvl = 1;
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
-      if (grid[r][c] > maxLvl) maxLvl = grid[r][c];
+      const v = grid[r][c];
+      if (v > maxLvl && v !== BLOCKED_CELL) maxLvl = v;
     }
   }
   return maxLvl;
@@ -94,7 +95,7 @@ export function findPath(grid, startR, startC, endR, endC, isFlying = false) {
  */
 export function findMatchesAt(grid, anchorR, anchorC) {
   const num = grid[anchorR][anchorC];
-  if (!num) return null;
+  if (!num || num === BLOCKED_CELL) return null;
 
   const matchedMap = new Map();
   let hasLine = false;
@@ -139,7 +140,8 @@ export function findMatchesAt(grid, anchorR, anchorC) {
 export function findAnyMatches(grid) {
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
-      if (grid[r][c] > 0) {
+      const v = grid[r][c];
+      if (v > 0 && v !== BLOCKED_CELL) {
         const match = findMatchesAt(grid, r, c);
         if (match) return match;
       }
@@ -200,37 +202,117 @@ export function parsePresetField(field) {
   return { grid, iceGrid, iceCount };
 }
 
+// 6 套对称阵型模板：{ obstacles: 障碍候选点, slots: 棋子/冰块优先落位点 }
+const FORMATION_TEMPLATES = [
+  // 0: 回字阵
+  {
+    obstacles: [[3, 3], [1, 1], [1, 5], [5, 1], [5, 5], [3, 0], [3, 6]],
+    slots: [
+      [0, 1], [0, 3], [0, 5], [1, 3], [2, 2], [2, 4], [3, 1], [3, 5],
+      [4, 2], [4, 4], [5, 3], [6, 1], [6, 3], [6, 5], [2, 0], [4, 6],
+    ],
+  },
+  // 1: 十字阵
+  {
+    obstacles: [[2, 2], [2, 4], [4, 2], [4, 4], [0, 3], [6, 3]],
+    slots: [
+      [0, 0], [0, 6], [1, 3], [2, 3], [3, 1], [3, 2], [3, 4], [3, 5],
+      [4, 3], [5, 3], [6, 0], [6, 6], [1, 1], [1, 5], [5, 1], [5, 5],
+    ],
+  },
+  // 2: 对角阶梯阵
+  {
+    obstacles: [[1, 5], [5, 1], [2, 4], [4, 2], [0, 6], [6, 0]],
+    slots: [
+      [0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [0, 2],
+      [2, 0], [1, 3], [3, 1], [3, 5], [5, 3], [4, 6], [6, 4], [2, 6],
+    ],
+  },
+  // 3: 四角围城阵
+  {
+    obstacles: [[0, 3], [6, 3], [3, 0], [3, 6], [2, 3], [4, 3]],
+    slots: [
+      [0, 0], [0, 1], [1, 0], [0, 5], [0, 6], [1, 6], [5, 0], [6, 0],
+      [6, 1], [5, 6], [6, 5], [6, 6], [2, 2], [2, 4], [4, 2], [4, 4],
+    ],
+  },
+  // 4: 沙漏阵
+  {
+    obstacles: [[3, 1], [3, 5], [2, 0], [2, 6], [4, 0], [4, 6]],
+    slots: [
+      [0, 1], [0, 2], [0, 4], [0, 5], [1, 2], [1, 4], [2, 3], [3, 3],
+      [4, 3], [5, 2], [5, 4], [6, 1], [6, 2], [6, 4], [6, 5], [1, 0],
+    ],
+  },
+  // 5: 双翼阵
+  {
+    obstacles: [[1, 3], [5, 3], [0, 3], [6, 3], [3, 2], [3, 4]],
+    slots: [
+      [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [2, 0], [4, 0], [1, 5],
+      [2, 5], [3, 5], [4, 5], [5, 5], [2, 6], [4, 6], [0, 1], [6, 5],
+    ],
+  },
+];
+
 /**
- * 为第 11 关及以后生成无初始三连的开局棋盘
+ * 基于对称阵型模板生成第 11 关及以后的棋盘（含障碍石块、冰块与无初始三连棋子）
  */
-export function generateStartBoard(count = 11, maxNum = 3, iceCount = 0, targetNum = 8) {
-  const cap = targetNum > 0 ? Math.min(maxNum, targetNum - 1) : maxNum;
+export function generateFormedBoard(cfg) {
+  const {
+    initialCount = 12,
+    maxSpawnNum = 4,
+    iceTarget = 0,
+    iceMaxNum = 2,
+    blockedCount = 0,
+    targetNum = 8,
+    templateIndex = 0,
+  } = cfg;
+
+  const tpl = FORMATION_TEMPLATES[templateIndex % FORMATION_TEMPLATES.length];
+  const cap = targetNum > 0 ? Math.min(maxSpawnNum, targetNum - 1) : maxSpawnNum;
   const effectiveMax = Math.max(1, cap);
+  const effectiveIceMax = Math.max(1, Math.min(iceMaxNum, effectiveMax));
+
   const grid = createEmptyGrid(0);
   const iceGrid = createEmptyGrid(false);
-  const placedCells = [];
 
+  // 1. 放置对称障碍石块
+  for (let i = 0; i < Math.min(blockedCount, tpl.obstacles.length); i++) {
+    const [r, c] = tpl.obstacles[i];
+    grid[r][c] = BLOCKED_CELL;
+  }
+
+  // 2. 优先在阵型槽位放置棋子与冰块（避免初始三连）
+  const placedCells = [];
+  const tryPlace = (r, c, isIce) => {
+    if (grid[r][c] !== 0) return false;
+    const maxN = isIce ? effectiveIceMax : effectiveMax;
+    for (let t = 0; t < 8; t++) {
+      const num = pickWeightedNum(maxN);
+      grid[r][c] = num;
+      if (!findMatchesAt(grid, r, c)) {
+        if (isIce) iceGrid[r][c] = true;
+        placedCells.push([r, c]);
+        return true;
+      }
+      grid[r][c] = 0;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < tpl.slots.length && placedCells.length < Math.max(initialCount, iceTarget); i++) {
+    const [r, c] = tpl.slots[i];
+    tryPlace(r, c, placedCells.length < iceTarget);
+  }
+
+  // 3. 若槽位不足，随机补齐剩余所需冰块与初始棋子
   let attempts = 0;
-  const totalNeeded = Math.max(count, iceCount + 4);
-  while (placedCells.length < totalNeeded && attempts < 260) {
+  const totalNeeded = Math.max(initialCount, iceTarget + 4);
+  while (placedCells.length < totalNeeded && attempts < 240) {
     attempts++;
     const r = Math.floor(Math.random() * GRID_SIZE);
     const c = Math.floor(Math.random() * GRID_SIZE);
-    if (grid[r][c] !== 0) continue;
-    const num = placedCells.length < iceCount
-      ? pickWeightedNum(Math.min(2, effectiveMax))
-      : pickWeightedNum(effectiveMax);
-    grid[r][c] = num;
-    if (findMatchesAt(grid, r, c)) {
-      grid[r][c] = 0;
-    } else {
-      placedCells.push([r, c]);
-    }
-  }
-
-  for (let i = 0; i < Math.min(iceCount, placedCells.length); i++) {
-    const [r, c] = placedCells[i];
-    iceGrid[r][c] = true;
+    tryPlace(r, c, placedCells.length < iceTarget);
   }
 
   return { grid, iceGrid };

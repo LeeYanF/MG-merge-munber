@@ -28,6 +28,7 @@ export const ITEM_ODDS = [90, 60, 50, 30, 20, 15, 10, 0]; // 对应等级 1~8
 export const ITEM_SCORES = [1, 2, 3, 4, 5, 6, 7, 8];      // 对应等级 1~8
 export const FLYING_MERGE_COUNT = 5;                       // 5连及以上生成飞行棋子
 export const MAX_ITEM_LEVEL = 8;
+export const BLOCKED_CELL = 999;                           // 障碍石块格（不可通行/不可消除）
 
 export function getItemScore(num, count) {
   const idx = Math.max(0, Math.min(num - 1, ITEM_SCORES.length - 1));
@@ -258,14 +259,44 @@ export function getLevelConfig(levelNum) {
     };
   }
 
-  // 第 11 关及以后：无尽渐进关卡
+  // 第 11 关及以后：线性递进 + 多目标轮换 + 障碍石块 + 对称阵型
+  const d = levelNum - 10;
+  const isChallenge = levelNum % 5 === 0;
   const isIceLevel = levelNum % 3 === 0;
-  const tier = Math.floor((levelNum - 1) / 3);
-  const targetNum = Math.min(MAX_ITEM_LEVEL, 5 + (tier % 4)); // 5..8
-  const targetCount = isIceLevel ? 1 : (levelNum % 2 === 0 ? 2 : 1);
-  const iceTarget = isIceLevel ? Math.min(14, 6 + Math.floor(levelNum / 3) * 2) : 0;
-  const maxSpawnNum = getMaxSpawnNum(levelNum, targetNum);
-  const moves = 26 + targetNum * 2 + targetCount * 3 + (isIceLevel ? 6 : 0);
+  const isScoreLevel = !isIceLevel && levelNum % 4 === 2;
+
+  const blockedCount = Math.min(6, 2 + Math.floor(d / 4));
+  const initialCount = Math.min(16, 11 + Math.floor(d / 4));
+  const spawnCount = levelNum >= 22 && isChallenge ? 4 : 3;
+  const templateIndex = (levelNum - 11) % 6;
+
+  let targetNum = 0;
+  let targetCount = 0;
+  let iceTarget = 0;
+  let scoreTarget = 0;
+  let iceMaxNum = 2;
+
+  if (isIceLevel) {
+    iceTarget = Math.min(18, 8 + Math.floor(d / 3) * 2);
+    iceMaxNum = Math.min(4, 2 + Math.floor(d / 9));
+    // 破冰关搭配轻度合成目标
+    targetNum = Math.min(MAX_ITEM_LEVEL, 5 + Math.floor(d / 6));
+    targetCount = 1;
+  } else if (isScoreLevel) {
+    scoreTarget = 180 + d * 24;
+  } else {
+    targetNum = Math.min(MAX_ITEM_LEVEL, 5 + Math.floor(d / 5));
+    targetCount = Math.min(4, 1 + Math.floor((d % 5) / 2));
+  }
+
+  const maxSpawnNum = getMaxSpawnNum(levelNum, targetNum || 8);
+
+  // 步数随目标线性调整，同时随关卡逐步略微收紧冗余
+  const baseMoves = isScoreLevel
+    ? 22 + Math.floor(scoreTarget / 28)
+    : 22 + (targetNum || 5) * 2 + targetCount * 4 + Math.floor(iceTarget * 0.9);
+  const tightener = Math.min(6, Math.floor(d / 6));
+  const moves = Math.max(20, baseMoves + (isChallenge ? 3 : 0) - tightener);
 
   return {
     level: levelNum,
@@ -273,9 +304,15 @@ export function getLevelConfig(levelNum) {
     targetNum,
     targetCount,
     iceTarget,
-    scoreTarget: 0,
+    iceMaxNum,
+    scoreTarget,
+    blockedCount,
+    initialCount,
+    templateIndex,
     isIceLevel,
-    spawnCount: 3,
+    isScoreLevel,
+    isChallenge,
+    spawnCount,
     maxSpawnNum,
     boostersLocked: false,
     field: null,
