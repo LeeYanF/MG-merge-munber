@@ -265,9 +265,9 @@ export function getLevelConfig(levelNum) {
   const isIceLevel = levelNum % 3 === 0;
   const isScoreLevel = !isIceLevel && levelNum % 4 === 2;
 
-  const blockedCount = Math.min(6, 2 + Math.floor(d / 4));
+  const blockedCount = Math.min(3, 1 + Math.floor(d / 8));
   const initialCount = Math.min(16, 11 + Math.floor(d / 4));
-  const spawnCount = levelNum >= 22 && isChallenge ? 4 : 3;
+  const spawnCount = 3;
   const templateIndex = (levelNum - 11) % 6;
 
   let targetNum = 0;
@@ -283,7 +283,9 @@ export function getLevelConfig(levelNum) {
     targetNum = Math.min(MAX_ITEM_LEVEL, 5 + Math.floor(d / 6));
     targetCount = 1;
   } else if (isScoreLevel) {
-    scoreTarget = 180 + d * 24;
+    scoreTarget = levelNum >= 22
+      ? 240 + (levelNum - 22) * 10
+      : 160 + d * 12;
   } else {
     targetNum = Math.min(MAX_ITEM_LEVEL, 5 + Math.floor(d / 5));
     targetCount = Math.min(4, 1 + Math.floor((d % 5) / 2));
@@ -293,7 +295,7 @@ export function getLevelConfig(levelNum) {
 
   // 步数随目标线性调整，同时随关卡逐步略微收紧冗余
   const baseMoves = isScoreLevel
-    ? 22 + Math.floor(scoreTarget / 28)
+    ? 24 + Math.floor(scoreTarget / 22)
     : 22 + (targetNum || 5) * 2 + targetCount * 4 + Math.floor(iceTarget * 0.9);
   const tightener = Math.min(6, Math.floor(d / 6));
   const moves = Math.max(20, baseMoves + (isChallenge ? 3 : 0) - tightener);

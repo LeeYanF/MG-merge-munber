@@ -238,9 +238,7 @@ export default class Main {
     this.invalidCell = null;
     this.state = 'playing';
 
-    this.boosterCounts = this.levelCfg.isChallenge
-      ? { trash: 2, extraMoves: 1, undo: 2 }
-      : { trash: 1, extraMoves: 1, undo: 1 };
+    this.boosterCounts = { trash: 1, extraMoves: 1, undo: 1 };
 
     this.flyingGrid = createEmptyGrid(false);
     if (this.levelCfg.field) {
